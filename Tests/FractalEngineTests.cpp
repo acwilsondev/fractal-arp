@@ -1,5 +1,6 @@
 // Plain-C++ tests for FractalEngine.h (no JUCE dependency).
 #include "FractalEngine.h"
+#include "SimpleSynth.h"
 
 #include <algorithm>
 #include <cmath>
@@ -301,6 +302,55 @@ TEST(scheduler_flush_releases_all_held_notes) {
     CHECK(offs == 1);
     offs = 0; s.flush([&](double, bool on, int, float) { if (!on) ++offs; });
     CHECK(offs == 0);
+}
+
+// ---- synth / delay (written after SimpleSynth.h; sanity checks, not strict TDD) ----
+TEST(synth_note_makes_finite_sound_then_decays_to_silence) {
+    SimpleSynth s; s.prepare(48000.0);
+    std::vector<float> l(4800, 0.f), r(4800, 0.f);
+    s.noteOn(60, 0.9f);
+    s.render(l.data(), r.data(), 4800);
+    float peak = 0; bool finite = true;
+    for (float v : l) { peak = std::max(peak, std::fabs(v)); finite = finite && std::isfinite(v); }
+    CHECK(finite); CHECK(peak > 0.01f); CHECK(peak < 1.0f);
+    s.noteOff(60);
+    for (int i = 0; i < 20; ++i) { std::fill(l.begin(), l.end(), 0.f); std::fill(r.begin(), r.end(), 0.f); s.render(l.data(), r.data(), 4800); }
+    float tail = 0; for (float v : l) tail = std::max(tail, std::fabs(v));
+    CHECK(tail == 0.0f);
+}
+
+TEST(synth_steals_voices_beyond_eight) {
+    SimpleSynth s; s.prepare(48000.0);
+    std::vector<float> l(256, 0.f), r(256, 0.f);
+    for (int n = 0; n < 12; ++n) s.noteOn(48 + n, 0.8f);
+    s.render(l.data(), r.data(), 256);
+    for (float v : l) CHECK(std::isfinite(v));
+}
+
+TEST(delay_echoes_at_dotted_eighth_on_left_and_quarter_on_right) {
+    ShimmerDelay d; d.prepare(48000.0, 512); d.setTempo(120.0); d.setShimmer(false);
+    const int total = 48000;
+    std::vector<float> l(total, 0.f), r(total, 0.f);
+    l[0] = r[0] = 1.0f;
+    for (int off = 0; off < total; off += 500) d.process(l.data() + off, r.data() + off, std::min(500, total - off));
+    const int dotted = 48000 * 60 / 120 * 3 / 4;   // 18000
+    const int quarter = 24000;
+    CHECK(std::fabs(l[dotted]) > 0.05f);
+    CHECK(std::fabs(r[quarter]) > 0.05f);
+    CHECK(std::fabs(l[dotted - 5000]) < 1e-4f);
+    for (float v : l) CHECK(std::isfinite(v));
+}
+
+TEST(delay_with_shimmer_stays_bounded) {
+    ShimmerDelay d; d.prepare(44100.0, 512); d.setTempo(90.0); d.setShimmer(true);
+    std::vector<float> l(512), r(512);
+    float peak = 0;
+    for (int b = 0; b < 600; ++b) {
+        for (int i = 0; i < 512; ++i) l[size_t(i)] = r[size_t(i)] = (b < 5 ? std::sin(float(i) * 0.1f) * 0.8f : 0.f);
+        d.process(l.data(), r.data(), 512);
+        for (float v : l) { CHECK(std::isfinite(v)); peak = std::max(peak, std::fabs(v)); }
+    }
+    CHECK(peak < 3.0f);
 }
 
 int main() {
