@@ -304,6 +304,25 @@ TEST(scheduler_flush_releases_all_held_notes) {
     CHECK(offs == 0);
 }
 
+TEST(node_index_for_maps_leaf_to_heap_index_and_parent) {
+    FractalTree t; t.generate(1, 0.0f, 1.0f);
+    t.forceSplit(2, 0); t.forceSplit(2, t.rightChild(2, 0));
+    LeafSchedule s = compileTree(t, params());
+    // beat 2: leaf at tick 32 (depth1, idx1), then tick 40 (d2,idx5), tick 44 (d2,idx6)
+    CHECK(nodeIndexFor(0, 0) == 0);
+    CHECK(nodeIndexFor(32, 1) == 1);
+    CHECK(nodeIndexFor(40, 2) == 5);
+    CHECK(nodeIndexFor(44, 2) == 6);
+    CHECK(nodeIndexFor(63, 4) == 30);
+    for (int i = 0; i < s.count; ++i) {
+        const LeafEvent& l = s.leaves[i];
+        const int beat = l.startTick64 / kTicksPerBeat;
+        const int idx = nodeIndexFor(l.startTick64, l.depth);
+        CHECK(t.node(beat, idx).startTick64 == l.startTick64 && t.node(beat, idx).depth == l.depth);
+    }
+    CHECK(parentIndex(6) == 2 && parentIndex(1) == 0 && parentIndex(0) == -1);
+}
+
 // ---- synth / delay (written after SimpleSynth.h; sanity checks, not strict TDD) ----
 TEST(synth_note_makes_finite_sound_then_decays_to_silence) {
     SimpleSynth s; s.prepare(48000.0);

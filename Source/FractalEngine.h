@@ -222,6 +222,13 @@ private:
     TreeNode nodes_[kBeatsPerBar][kMaxNodesPerBeat];
 };
 
+// Heap index (within its beat's tree) of the node that starts at startTick64 with the given depth.
+inline int nodeIndexFor(int startTick64, int depth) noexcept {
+    const int local = startTick64 % kTicksPerBeat;
+    return ((1 << depth) - 1) + local / (kTicksPerBeat >> depth);
+}
+inline int parentIndex(int idx) noexcept { return idx <= 0 ? -1 : (idx - 1) / 2; }
+
 // ---------------------------------------------------------------- arp patterns
 constexpr int kNumChordPresets = 6;  // index 6 ("Custom MIDI In") is supplied by the host
 
