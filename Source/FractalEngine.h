@@ -264,9 +264,18 @@ inline int buildArpSequence(const int* chord, int n, ArpDir dir, uint64_t seed, 
             for (int i = n - 2; i >= 1; --i) out[len++] = chord[i];
             break;
         case ArpDir::Random: {
-            for (int i = 0; i < n; ++i) out[len++] = chord[i];
-            Xorshift64Star rng(seed);
-            for (int i = n - 1; i > 0; --i) std::swap(out[i], out[int(rng.next() % uint64_t(i + 1))]);
+            // Order by a per-note hash of the seed only, so adding/removing a note never reshuffles the others.
+            uint64_t keys[kMaxArpNotes];
+            for (int i = 0; i < n; ++i) {
+                Xorshift64Star h(seed * 0x9E3779B97F4A7C15ull + uint64_t(chord[i]) + 1u);
+                keys[len] = h.next();
+                out[len++] = chord[i];
+            }
+            for (int i = 1; i < len; ++i) {   // insertion sort by key
+                const uint64_t k = keys[i]; const int v = out[i]; int j = i - 1;
+                while (j >= 0 && keys[j] > k) { keys[j + 1] = keys[j]; out[j + 1] = out[j]; --j; }
+                keys[j + 1] = k; out[j + 1] = v;
+            }
             break;
         }
     }

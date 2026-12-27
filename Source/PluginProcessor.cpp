@@ -84,22 +84,37 @@ void FractalArpProcessor::applyPendingCommands() noexcept {
     fifo_.finishedRead(n1 + n2);
 }
 
-void FractalArpProcessor::captureCustomNotes(const juce::MidiBuffer& in) noexcept {
-    bool changed = false;
+void FractalArpProcessor::collectHeldChanges(const juce::MidiBuffer& in) noexcept {
+    numChanges_ = 0;
     for (const auto meta : in) {
+        if (numChanges_ >= kMaxChanges) break;
         const auto m = meta.getMessage();
-        if (m.isNoteOn()) { held_[m.getNoteNumber()] = true; changed = true; }
-        else if (m.isNoteOff()) { held_[m.getNoteNumber()] = false; }
-        else if (m.isAllNotesOff() || m.isAllSoundOff()) { std::fill(std::begin(held_), std::end(held_), false); }
+        if (m.isNoteOn()) changes_[numChanges_++] = {meta.samplePosition, m.getNoteNumber(), true};
+        else if (m.isNoteOff()) changes_[numChanges_++] = {meta.samplePosition, m.getNoteNumber(), false};
+        else if (m.isAllNotesOff() || m.isAllSoundOff()) changes_[numChanges_++] = {meta.samplePosition, -1, false};
     }
-    if (!changed) return;
+}
+
+// Applies one note-on/off to the held set. Pool = currently held keys; when everything is released the
+// last non-empty pool is kept (latch). Marks the arp dirty only if the pool really changed.
+void FractalArpProcessor::applyHeldChange(const HeldChange& c) noexcept {
+    if (c.note < 0) std::fill(std::begin(held_), std::end(held_), false);
+    else held_[c.note] = c.on;
     int n = 0, tmp[kMaxArpNotes / 2];
     for (int k = 0; k < 128 && n < kMaxArpNotes / 2; ++k) if (held_[k]) tmp[n++] = k;
-    if (n > 0) {   // keep the last non-empty chord once keys are released
-        std::copy(tmp, tmp + n, customNotes_);
-        customCount_ = n;
-        dirtyArp_ = true;
-    }
+    if (n == 0) return;
+    if (n == customCount_ && std::equal(tmp, tmp + n, customNotes_)) return;
+    std::copy(tmp, tmp + n, customNotes_);
+    customCount_ = n;
+    if (int(apvts.getRawParameterValue("chordPreset")->load()) >= kNumChordPresets) dirtyArp_ = true;
+}
+
+// Rebuild the arp pool and re-resolve every leaf's note. Tree and rhythm are not touched.
+void FractalArpProcessor::refreshArpIfDirty() noexcept {
+    if (!dirtyArp_) return;
+    rebuildArp();
+    recompile();
+    dirtyArp_ = false;
 }
 
 void FractalArpProcessor::rebuildArp() noexcept {
@@ -154,7 +169,7 @@ void FractalArpProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     auto param = [this](const char* id) { return apvts.getRawParameterValue(id)->load(); };
 
     // --- inputs ---
-    if (int(param("chordPreset")) >= kNumChordPresets) captureCustomNotes(midi);
+    collectHeldChanges(midi);   // always tracked, so keys already held when Custom is selected count
     applyPendingCommands();
 
     const bool rerollNow = param("rerollTrigger") > 0.5f;
@@ -180,6 +195,11 @@ void FractalArpProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     }
     hostDriving.store(useHost, std::memory_order_relaxed);
     bpm = std::clamp(bpm, 20.0, 400.0);
+
+    if (!isPlaying) {   // nothing to be sample-accurate against: apply held-key changes now
+        for (int i = 0; i < numChanges_; ++i) applyHeldChange(changes_[i]);
+        numChanges_ = 0;
+    }
 
     // --- parameters that change the tree / arp ---
     const float split = param("splitProb"), decay = param("probDecay");
@@ -231,10 +251,17 @@ void FractalArpProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     double segStart = startTick;
     const double blockEnd = startTick + blockTicks;
     double lastBarSeen = std::floor(startTick / kTicksPerBar);
+    int nextChange = 0;
     while (segStart < blockEnd - 1e-9) {
+        // held-key changes take effect at their own sample position (leaves already started keep their note)
+        while (nextChange < numChanges_ && startTick + double(changes_[nextChange].sample) / spt <= segStart + 1e-9) {
+            applyHeldChange(changes_[nextChange++]);
+            refreshArpIfDirty();
+        }
+        const double changeTick = nextChange < numChanges_ ? startTick + double(changes_[nextChange].sample) / spt : blockEnd;
         // split at bar boundaries so Auto-Reroll lands exactly on the bar line
         const double nextBar = (std::floor(segStart / kTicksPerBar) + 1.0) * kTicksPerBar;
-        const double segEnd = std::min(blockEnd, nextBar);
+        const double segEnd = std::min({blockEnd, nextBar, changeTick});
         const double barNow = std::floor(segStart / kTicksPerBar);
         if (autoReroll && barNow > lastBarSeen) {
             rerollTree();
@@ -251,6 +278,8 @@ void FractalArpProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
         });
         segStart = segEnd;
     }
+    for (; nextChange < numChanges_; ++nextChange) applyHeldChange(changes_[nextChange]);
+    refreshArpIfDirty();
     expectedNextTick_ = blockEnd;
     if (!useHost) internalTick_ = blockEnd;
 

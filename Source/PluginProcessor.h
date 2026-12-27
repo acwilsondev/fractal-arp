@@ -53,7 +53,10 @@ private:
     void recompile() noexcept;
     void publish() noexcept;
     void rerollTree() noexcept;
-    void captureCustomNotes(const juce::MidiBuffer& in) noexcept;
+    struct HeldChange { int sample; int note; bool on; };
+    void collectHeldChanges(const juce::MidiBuffer& in) noexcept;
+    void applyHeldChange(const HeldChange& c) noexcept;
+    void refreshArpIfDirty() noexcept;
 
     // ---- audio-thread-owned state ----
     fractal::FractalTree tree_;
@@ -67,6 +70,9 @@ private:
     bool held_[128] = {};
     int customNotes_[fractal::kMaxArpNotes / 2] = {};
     int customCount_ = 0;
+    static constexpr int kMaxChanges = 64;
+    HeldChange changes_[kMaxChanges];
+    int numChanges_ = 0;
     bool dirtyArp_ = true, dirtyTree_ = true;
     float lastSplit_ = -1, lastDecay_ = -1;
     int lastChord_ = -1, lastDir_ = -1, lastMode_ = -1;

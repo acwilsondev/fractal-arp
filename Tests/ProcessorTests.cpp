@@ -31,6 +31,100 @@ static std::vector<NoteEv> run(FractalArpProcessor& p, int channels, int block, 
     return out;
 }
 
+
+// ======================= Custom MIDI In: live pool changes =======================
+struct HeldChange { long sample; int note; bool on; };   // absolute sample, note, on/off
+
+struct Take { std::vector<NoteEv> ev; };
+
+static Take runCustom(const std::vector<HeldChange>& changes, int channels, long totalSamples, int block = 512) {
+    FractalArpProcessor p;
+    p.setPlayConfigDetails(0, channels, 48000.0, block);
+    p.prepareToPlay(48000.0, block);
+    setParam(p, "hostSync", 0.0f);
+    setParam(p, "bpm", 120.0f);
+    setParam(p, "splitProb", 55.0f);
+    setParam(p, "chordPreset", 6.0f);   // Custom MIDI In
+    p.playing.store(true);
+    Take t;
+    juce::AudioBuffer<float> buf(channels, block);
+    for (long b = 0; b * block < totalSamples; ++b) {
+        juce::MidiBuffer midi;
+        for (auto& c : changes)
+            if (c.sample >= b * block && c.sample < (b + 1) * block) {
+                const int off = int(c.sample - b * block);
+                midi.addEvent(c.on ? juce::MidiMessage::noteOn(1, c.note, juce::uint8(100)) : juce::MidiMessage::noteOff(1, c.note), off);
+            }
+        buf.clear();
+        p.processBlock(buf, midi);
+        for (const auto m : midi) {
+            const auto msg = m.getMessage();
+            if (msg.isNoteOn()) t.ev.push_back({b * block + m.samplePosition, true, msg.getNoteNumber(), msg.getVelocity()});
+            else if (msg.isNoteOff()) t.ev.push_back({b * block + m.samplePosition, false, msg.getNoteNumber(), 0});
+        }
+    }
+    return t;
+}
+
+static std::vector<NoteEv> onsOf(const Take& t) { std::vector<NoteEv> o; for (auto& e : t.ev) if (e.on) o.push_back(e); return o; }
+
+// Expected notes: Standard/Up, leaf k of the bar takes pool[k % len]; pool = most recent non-empty held set
+// as of the leaf's onset (changes at/before the onset apply first). `control` supplies rhythm.
+static std::vector<int> expectedNotes(const std::vector<NoteEv>& controlOns, const std::vector<HeldChange>& changes) {
+    int perBar = 0;
+    for (auto& o : controlOns) if (o.sample < 96000 - 2) ++perBar;
+    std::vector<int> out;
+    for (size_t i = 0; i < controlOns.size(); ++i) {
+        bool held[128] = {}; std::vector<int> pool;
+        for (auto& c : changes) {
+            if (c.sample > controlOns[i].sample) continue;
+            held[c.note] = c.on;
+            std::vector<int> now; for (int n = 0; n < 128; ++n) if (held[n]) now.push_back(n);
+            if (!now.empty()) pool = now;
+        }
+        out.push_back(pool.empty() ? 60 : pool[size_t(int(i) % perBar) % pool.size()]);
+    }
+    return out;
+}
+
+static void checkScenario(const char* name, const std::vector<HeldChange>& changes, int channels) {
+    std::printf("  scenario: %s\n", name);
+    std::vector<HeldChange> initialOnly;   // control: same initial holds (sample 0), nothing later
+    for (auto& c : changes) if (c.sample == 0) initialOnly.push_back(c);
+    const long total = 48000L * 4 + 512;   // two bars
+    Take control = runCustom(initialOnly, channels, total);
+    Take live = runCustom(changes, channels, total);
+    auto cons = onsOf(control), lons = onsOf(live);
+    CHECK(!cons.empty() && cons.size() == lons.size());           // rhythm / tree untouched
+    for (size_t i = 0; i < std::min(cons.size(), lons.size()); ++i) CHECK(std::labs(cons[i].sample - lons[i].sample) <= 1);
+    const auto expect = expectedNotes(cons, changes);
+    for (size_t i = 0; i < std::min(expect.size(), lons.size()); ++i) {
+        CHECK(lons[i].note == expect[i]);
+        if (lons[i].note != expect[i]) std::printf("    leaf %zu @%ld: got %d want %d\n", i, lons[i].sample, lons[i].note, expect[i]);
+    }
+    // note-offs: every off matches a sounding note (the note it started with); never a hung or foreign note
+    int open[128] = {}; bool foreign = false;
+    for (auto& e : live.ev) {
+        if (e.on) ++open[e.note];
+        else { if (open[e.note] <= 0) foreign = true; else --open[e.note]; }
+    }
+    CHECK(!foreign);
+    int stillOpen = 0; for (int n = 0; n < 128; ++n) stillOpen += open[n];
+    CHECK(stillOpen <= 1);   // at most the final note sounding at the end of the take
+}
+
+static void customMidiTests(int channels) {
+    // release one key while others stay held, mid-note, mid-bar
+    checkScenario("release one of three", {{0, 60, true}, {0, 64, true}, {0, 67, true}, {30001, 64, false}}, channels);
+    // add a key mid-bar
+    checkScenario("add a key", {{0, 60, true}, {0, 64, true}, {40001, 67, true}}, channels);
+    // shrink step by step, then release everything: latch keeps the last non-empty pool
+    checkScenario("shrink then latch", {{0, 60, true}, {0, 64, true}, {0, 67, true},
+                                        {20001, 67, false}, {50001, 64, false}, {80001, 60, false}}, channels);
+    // release all then press a new chord: new chord replaces the latched one
+    checkScenario("latch then new chord", {{0, 60, true}, {0, 64, true}, {30001, 60, false}, {30001, 64, false},
+                                           {100001, 62, true}, {100001, 69, true}}, channels);
+}
 int main() {
     juce::ScopedJuceInitialiser_GUI init;
     FractalArpProcessor p;
@@ -82,6 +176,8 @@ int main() {
     for (auto& e : ev2) held += e.on ? 1 : -1;
     for (auto& e : ev3) held += e.on ? 1 : -1;
     CHECK(held == 0);                       // everything released after Stop
+
+    customMidiTests(channels);
 
     // --- zero audio in the MIDI build ---
     if (midiFx) CHECK(!fractal::kHasAudio);

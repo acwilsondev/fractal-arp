@@ -241,6 +241,27 @@ TEST(arp_sequence_directions) {
     CHECK(buildArpSequence(chord, 0, ArpDir::Up, 1, out) == 0);
 }
 
+TEST(random_direction_order_is_stable_when_pool_changes) {
+    const int full[5] = {60, 64, 67, 71, 74};
+    const int fewer[4] = {60, 67, 71, 74};   // 64 released
+    for (uint64_t seed = 1; seed <= 50; ++seed) {
+        int a[kMaxArpNotes], b[kMaxArpNotes];
+        const int na = buildArpSequence(full, 5, ArpDir::Random, seed, a);
+        const int nb = buildArpSequence(fewer, 4, ArpDir::Random, seed, b);
+        CHECK(na == 5 && nb == 4);
+        std::vector<int> expect;
+        for (int i = 0; i < na; ++i) if (a[i] != 64) expect.push_back(a[i]);
+        CHECK(std::equal(expect.begin(), expect.end(), b));   // relative order unchanged by removal
+    }
+    // different seeds still give different orders somewhere
+    int x[kMaxArpNotes], y[kMaxArpNotes]; bool differ = false;
+    for (uint64_t s = 2; s < 30 && !differ; ++s) {
+        buildArpSequence(full, 5, ArpDir::Random, 1, x); buildArpSequence(full, 5, ArpDir::Random, s, y);
+        differ = !std::equal(x, x + 5, y);
+    }
+    CHECK(differ);
+}
+
 TEST(chord_presets_are_sorted_and_in_range) {
     for (int i = 0; i < kNumChordPresets; ++i) {
         int len = 0; const int* notes = chordPreset(i, len);
