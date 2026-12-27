@@ -40,7 +40,8 @@ int main() {
     CHECK(p.isMidiEffect() == midiFx);
     CHECK(p.acceptsMidi() && p.producesMidi());
     CHECK((p.apvts.getParameter("synthEnable") == nullptr) == midiFx);
-    CHECK((p.apvts.getParameter("shimmerOn") == nullptr) == midiFx);
+    CHECK(p.apvts.getParameter("shimmerOn") == nullptr);   // shimmer removed from both builds
+    CHECK(p.getTailLengthSeconds() == 0.0 && p.getLatencySamples() == 0);   // no tail, no latency
     CHECK(p.apvts.getParameter("splitProb") != nullptr && p.apvts.getParameter("rerollTrigger") != nullptr);
     CHECK(p.apvts.getParameter("sidechainOn") == nullptr);   // no-sidechain rule
     if (midiFx) {

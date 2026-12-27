@@ -27,7 +27,7 @@ private:
 
     juce::TextButton play_{"Play"}, reroll_{"Reroll"};
     juce::ToggleButton autoReroll_{"Auto-Reroll"}, hostSync_{"Host Sync"}, octave_{"Octave+"}, midiOut_{"MIDI Out"},
-        synth_{"Synth"}, shimmer_{"Shimmer"};
+        synth_{"Synth"};
     juce::Slider bpm_, split_, decay_;
     juce::ComboBox chord_, dir_, mode_;
     juce::Label bpmL_, splitL_, decayL_, chordL_, dirL_, modeL_;
@@ -37,7 +37,7 @@ private:
     using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
     using CA = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
     std::unique_ptr<SA> bpmA_, splitA_, decayA_;
-    std::unique_ptr<BA> autoA_, hostA_, octA_, midiA_, synthA_, shimA_;
+    std::unique_ptr<BA> autoA_, hostA_, octA_, midiA_, synthA_;
     std::unique_ptr<CA> chordA_, dirA_, modeA_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FractalArpEditor)

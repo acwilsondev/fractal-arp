@@ -22,7 +22,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return FRACTAL_MIDI_FX != 0; }
-    double getTailLengthSeconds() const override { return FRACTAL_MIDI_FX ? 0.0 : 2.0; }
+    double getTailLengthSeconds() const override { return 0.0; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram(int) override {}

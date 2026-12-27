@@ -1,5 +1,5 @@
 // AudioBackend.h - the audio-producing half of the plugin. The instrument build wraps SimpleSynth +
-// ShimmerDelay; the MIDI-effect build (FRACTAL_MIDI_FX=1) gets an empty stub with the same API,
+// soft clipper (dry: no delay/reverb); the MIDI-effect build (FRACTAL_MIDI_FX=1) gets an empty stub with the same API,
 // so PluginProcessor.cpp is shared and contains no audio DSP for the MIDI build.
 #pragma once
 
@@ -15,8 +15,8 @@ namespace fractal {
 constexpr bool kHasAudio = false;
 struct AudioBackend {
     void prepare(double, int) noexcept {}
-    void setTempo(double) noexcept {}
-    void setShimmer(bool) noexcept {}
+    
+
     void noteOn(int, float) noexcept {}
     void noteOff(int) noexcept {}
     void allNotesOff() noexcept {}
@@ -33,9 +33,7 @@ namespace fractal {
 constexpr bool kHasAudio = true;
 class AudioBackend {
 public:
-    void prepare(double sr, int block) { synth_.prepare(sr); delay_.prepare(sr, block); }
-    void setTempo(double bpm) noexcept { delay_.setTempo(bpm); }
-    void setShimmer(bool on) noexcept { delay_.setShimmer(on); }
+    void prepare(double sr, int) { synth_.prepare(sr); }
     void noteOn(int n, float v) noexcept { synth_.noteOn(n, v); }
     void noteOff(int n) noexcept { synth_.noteOff(n); }
     void allNotesOff() noexcept { synth_.allNotesOff(); }
@@ -46,12 +44,10 @@ public:
         const int n = b.getNumSamples();
         float* l = b.getWritePointer(0);
         float* r = b.getWritePointer(1);
-        delay_.process(l, r, n);
         for (int i = 0; i < n; ++i) { l[i] = softClip(l[i]); r[i] = softClip(r[i]); }
     }
 private:
     SimpleSynth synth_;
-    ShimmerDelay delay_;
 };
 }  // namespace fractal
 

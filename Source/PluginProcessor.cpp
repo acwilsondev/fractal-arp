@@ -34,7 +34,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalArpProcessor::createL
     l.add(std::make_unique<AudioParameterBool>(id("midiOutEnable"), "MIDI Out", true));
     if constexpr (kHasAudio) {
         l.add(std::make_unique<AudioParameterBool>(id("synthEnable"), "Synth", true));
-        l.add(std::make_unique<AudioParameterBool>(id("shimmerOn"), "Shimmer", true));
     }
     l.add(std::make_unique<AudioParameterBool>(id("rerollTrigger"), "Reroll", false));
     return l;
@@ -181,8 +180,6 @@ void FractalArpProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     }
     hostDriving.store(useHost, std::memory_order_relaxed);
     bpm = std::clamp(bpm, 20.0, 400.0);
-    audio_.setTempo(bpm);
-    if constexpr (kHasAudio) audio_.setShimmer(param("shimmerOn") > 0.5f);
 
     // --- parameters that change the tree / arp ---
     const float split = param("splitProb"), decay = param("probDecay");
