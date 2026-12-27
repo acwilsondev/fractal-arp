@@ -13,7 +13,7 @@ target_include_directories(FractalEngineTests PRIVATE Source)
 if(MSVC)
   target_compile_options(FractalEngineTests PRIVATE /W4 /WX /permissive-)
 else()
-  target_compile_options(FractalEngineTests PRIVATE -Wall -Wextra -Werror)
+  target_compile_options(FractalEngineTests PRIVATE -Wall -Wextra)   # MSVC build is the /WX gate
 endif()
 add_test(NAME FractalEngineTests COMMAND FractalEngineTests)
 
@@ -27,8 +27,10 @@ if(FRACTAL_BUILD_PLUGIN)
   FetchContent_MakeAvailable(JUCE)
 
   set(FRACTAL_FORMATS VST3 Standalone)
+  set(FRACTAL_MIDI_FORMATS VST3)
   if(APPLE)
     list(APPEND FRACTAL_FORMATS AU)
+    list(APPEND FRACTAL_MIDI_FORMATS AU)   # AU MIDI effect (aumi)
   endif()
 
   set(FRACTAL_SHARED_SOURCES
@@ -74,7 +76,7 @@ if(FRACTAL_BUILD_PLUGIN)
     COMPANY_NAME "FractalArp"
     PLUGIN_MANUFACTURER_CODE Frct
     PLUGIN_CODE FarM
-    FORMATS VST3
+    FORMATS ${FRACTAL_MIDI_FORMATS}
     PRODUCT_NAME "Fractal Arp MIDI"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT TRUE

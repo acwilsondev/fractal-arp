@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <cmath>
+
 #include "PluginProcessor.h"
 
 #include "PluginEditor.h"

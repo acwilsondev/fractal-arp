@@ -1,0 +1,154 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+# Read-only by default; only the release job is granted contents: write.
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+
+jobs:
+  windows:
+    name: Windows (VST3)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Cache JUCE source
+        id: juce
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .juce-src
+          key: juce-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Configure
+        shell: bash
+        run: |
+          args=()
+          if [ "${{ steps.juce.outputs.cache-hit }}" = "true" ]; then
+            args+=(-DFETCHCONTENT_SOURCE_DIR_JUCE="$GITHUB_WORKSPACE/.juce-src")
+          fi
+          cmake -S . -B build "${args[@]}"
+          if [ ! -d .juce-src ]; then cp -R build/_deps/juce-src .juce-src; fi
+
+      - name: Build (Release, /W4 /WX)
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $bundles = @(
+            'build/FractalArp_artefacts/Release/VST3/Fractal Arp.vst3',
+            'build/FractalArpMidi_artefacts/Release/VST3/Fractal Arp MIDI.vst3')
+          foreach ($b in $bundles) { if (-not (Test-Path $b)) { throw "missing $b" } }
+          Compress-Archive -Path $bundles -DestinationPath dist/FractalArp-windows-vst3.zip
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: FractalArp-windows-vst3
+          path: dist/FractalArp-windows-vst3.zip
+          if-no-files-found: error
+
+  macos:
+    name: macOS (VST3 + AU, universal)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Cache JUCE source
+        id: juce
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .juce-src
+          key: juce-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+
+      - name: Install ccache
+        run: brew install ccache
+
+      - name: Cache ccache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/Library/Caches/ccache
+          key: ccache-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'Source/**', 'Tests/**') }}
+          restore-keys: ccache-${{ runner.os }}-
+
+      - name: Configure (universal arm64 + x86_64)
+        run: |
+          args=()
+          if [ "${{ steps.juce.outputs.cache-hit }}" = "true" ]; then
+            args+=(-DFETCHCONTENT_SOURCE_DIR_JUCE="$GITHUB_WORKSPACE/.juce-src")
+          fi
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            "${args[@]}"
+          if [ ! -d .juce-src ]; then cp -R build/_deps/juce-src .juce-src; fi
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Ad-hoc sign and package
+        run: |
+          set -euo pipefail
+          mkdir -p dist stage/vst3 stage/au
+          find build -maxdepth 4 -name '*.vst3' -type d -exec cp -R {} stage/vst3/ \;
+          find build -maxdepth 4 -name '*.component' -type d -exec cp -R {} stage/au/ \;
+          test -d "stage/vst3/Fractal Arp.vst3"
+          test -d "stage/vst3/Fractal Arp MIDI.vst3"
+          test -d "stage/au/Fractal Arp.component"
+          test -d "stage/au/Fractal Arp MIDI.component"
+          for b in stage/vst3/*.vst3 stage/au/*.component; do
+            codesign --force --deep --sign - "$b"
+            lipo -archs "$b/Contents/MacOS/$(basename "${b%.*}")"
+          done
+          # zip -y keeps symlinks inside the bundles
+          (cd stage/vst3 && zip -qry ../../dist/FractalArp-macos-vst3.zip ./*.vst3)
+          (cd stage/au && zip -qry ../../dist/FractalArp-macos-au.zip ./*.component)
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: FractalArp-macos
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -l dist
+          gh release create "$TAG" dist/*.zip --repo "$GITHUB_REPOSITORY" \
+            --title "Fractal Arp $TAG" --generate-notes
