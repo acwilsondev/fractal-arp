@@ -31,6 +31,29 @@ if(FRACTAL_BUILD_PLUGIN)
     list(APPEND FRACTAL_FORMATS AU)
   endif()
 
+  set(FRACTAL_SHARED_SOURCES
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    Source/TimelineComponent.cpp)
+
+  # Settings shared by both plugin targets.
+  function(fractal_configure_target tgt midi_fx)
+    target_sources(${tgt} PRIVATE ${FRACTAL_SHARED_SOURCES})
+    target_include_directories(${tgt} PRIVATE Source)
+    target_compile_definitions(${tgt} PUBLIC
+      JUCE_WEB_BROWSER=0
+      JUCE_USE_CURL=0
+      JUCE_VST3_CAN_REPLACE_VST2=0
+      FRACTAL_MIDI_FX=${midi_fx})
+    target_link_libraries(${tgt}
+      PRIVATE juce::juce_audio_utils
+      PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
+    if(MSVC)
+      target_compile_options(${tgt} PRIVATE /W4 /WX /permissive-)
+    endif()
+  endfunction()
+
+  # ---- instrument build (unchanged behaviour) ----
   juce_add_plugin(FractalArp
     COMPANY_NAME "FractalArp"
     PLUGIN_MANUFACTURER_CODE Frct
@@ -44,20 +67,35 @@ if(FRACTAL_BUILD_PLUGIN)
     PRODUCES_MIDI_OUTPUT TRUE
     VST3_CATEGORIES Instrument Synth
     COPY_PLUGIN_AFTER_BUILD FALSE)
+  fractal_configure_target(FractalArp 0)
 
-  target_sources(FractalArp PRIVATE
-    Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp
-    Source/TimelineComponent.cpp)
-  target_include_directories(FractalArp PRIVATE Source)
-  target_compile_definitions(FractalArp PUBLIC
-    JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0)
-  target_link_libraries(FractalArp
-    PRIVATE juce::juce_audio_utils
-    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
-  if(MSVC)
-    target_compile_options(FractalArp PRIVATE /W4 /WX /permissive-)
-  endif()
+  # ---- MIDI note effect build: no audio buses, no synth/delay ----
+  juce_add_plugin(FractalArpMidi
+    COMPANY_NAME "FractalArp"
+    PLUGIN_MANUFACTURER_CODE Frct
+    PLUGIN_CODE FarM
+    FORMATS VST3
+    PRODUCT_NAME "Fractal Arp MIDI"
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_OUTPUT TRUE
+    IS_MIDI_EFFECT TRUE
+    PRODUCES_MIDI_OUTPUT TRUE
+    VST3_CATEGORIES Fx Tools
+    COPY_PLUGIN_AFTER_BUILD FALSE)
+  fractal_configure_target(FractalArpMidi 1)
+
+  # ---- processor tests (one per variant) ----
+  foreach(variant IN ITEMS 0 1)
+    set(tname FractalProcessorTests${variant})
+    add_executable(${tname} Tests/ProcessorTests.cpp
+      Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/TimelineComponent.cpp)
+    target_include_directories(${tname} PRIVATE Source)
+    target_compile_definitions(${tname} PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1 FRACTAL_MIDI_FX=${variant})
+    target_link_libraries(${tname} PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+    if(MSVC)
+      target_compile_options(${tname} PRIVATE /W4 /WX /permissive-)
+    endif()
+    add_test(NAME ${tname} COMMAND ${tname})
+  endforeach()
 endif()

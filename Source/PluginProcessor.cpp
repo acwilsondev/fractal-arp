@@ -4,6 +4,10 @@
 
 using namespace fractal;
 
+#if defined(_MSC_VER)
+#pragma warning(disable : 4127)  // constant conditions are expected: kHasAudio folds per build target
+#endif
+
 namespace {
 const juce::StringArray kChordNames{"D Minor 9", "D Minor 7", "D Dorian", "F Major 9", "A Minor 7", "E Phrygian", "Custom MIDI In"};
 const juce::StringArray kDirNames{"Up", "Down", "Up-Down", "Random"};
@@ -28,24 +32,31 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalArpProcessor::createL
     l.add(std::make_unique<AudioParameterBool>(id("autoReroll"), "Auto-Reroll", false));
     l.add(std::make_unique<AudioParameterBool>(id("octaveShift"), "Octave Shift", false));
     l.add(std::make_unique<AudioParameterBool>(id("midiOutEnable"), "MIDI Out", true));
-    l.add(std::make_unique<AudioParameterBool>(id("synthEnable"), "Synth", true));
-    l.add(std::make_unique<AudioParameterBool>(id("shimmerOn"), "Shimmer", true));
+    if constexpr (kHasAudio) {
+        l.add(std::make_unique<AudioParameterBool>(id("synthEnable"), "Synth", true));
+        l.add(std::make_unique<AudioParameterBool>(id("shimmerOn"), "Shimmer", true));
+    }
     l.add(std::make_unique<AudioParameterBool>(id("rerollTrigger"), "Reroll", false));
     return l;
 }
 
+juce::AudioProcessor::BusesProperties FractalArpProcessor::makeBuses() {
+    if constexpr (kHasAudio) return BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true);
+    else return BusesProperties();   // MIDI effect: no audio buses
+}
+
 FractalArpProcessor::FractalArpProcessor()
-    : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+    : AudioProcessor(makeBuses()),
       apvts(*this, nullptr, "STATE", createLayout()) {}
 
 bool FractalArpProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
-    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
+    if constexpr (!kHasAudio) return layouts.getMainOutputChannelSet().isDisabled() && layouts.getMainInputChannelSet().isDisabled();
+    else return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
 }
 
 void FractalArpProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     sampleRate_ = sampleRate;
-    synth_.prepare(sampleRate);
-    delay_.prepare(sampleRate, samplesPerBlock);
+    audio_.prepare(sampleRate, samplesPerBlock);
     scheduler_ = NoteScheduler{};
     dirtyArp_ = dirtyTree_ = true;
     expectedNextTick_ = -1.0;
@@ -170,8 +181,8 @@ void FractalArpProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     }
     hostDriving.store(useHost, std::memory_order_relaxed);
     bpm = std::clamp(bpm, 20.0, 400.0);
-    delay_.setTempo(bpm);
-    delay_.setShimmer(param("shimmerOn") > 0.5f);
+    audio_.setTempo(bpm);
+    if constexpr (kHasAudio) audio_.setShimmer(param("shimmerOn") > 0.5f);
 
     // --- parameters that change the tree / arp ---
     const float split = param("splitProb"), decay = param("probDecay");
@@ -194,13 +205,11 @@ void FractalArpProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
             scheduler_.flush([&](double, bool, int note, float) {
                 if (param("midiOutEnable") > 0.5f) midi.addEvent(juce::MidiMessage::noteOff(1, note), 0);
             });
-            synth_.allNotesOff();
+            audio_.allNotesOff();
         }
         wasPlaying_ = false;
         expectedNextTick_ = -1.0;
-        synth_.render(buffer.getWritePointer(0), buffer.getWritePointer(1), numSamples);
-        delay_.process(buffer.getWritePointer(0), buffer.getWritePointer(1), numSamples);
-        for (int c = 0; c < 2; ++c) { auto* d = buffer.getWritePointer(c); for (int i = 0; i < numSamples; ++i) d[i] = softClip(d[i]); }
+        if constexpr (kHasAudio) { audio_.renderRange(buffer, 0, numSamples); audio_.finish(buffer); }
         return;
     }
 
@@ -212,7 +221,7 @@ void FractalArpProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
         scheduler_.flush([&](double, bool, int note, float) {
             if (param("midiOutEnable") > 0.5f) midi.addEvent(juce::MidiMessage::noteOff(1, note), 0);
         });
-        synth_.allNotesOff();
+        audio_.allNotesOff();
     }
     wasPlaying_ = true;
 
@@ -259,27 +268,24 @@ void FractalArpProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     }
 
     const bool midiOut = param("midiOutEnable") > 0.5f;
-    const bool synthOn = param("synthEnable") > 0.5f;
-    float* left = buffer.getWritePointer(0);
-    float* right = buffer.getWritePointer(1);
+    const bool synthOn = kHasAudio && param("synthEnable") > 0.5f;
     int pos = 0;
     for (int i = 0; i < numEvents_; ++i) {
         const PendingEvent& e = events_[i];
-        if (synthOn && e.sample > pos) { synth_.render(left + pos, right + pos, e.sample - pos); pos = e.sample; }
+        if (synthOn && e.sample > pos) { audio_.renderRange(buffer, pos, e.sample - pos); pos = e.sample; }
         if (e.on) {
             const auto v = juce::uint8(std::clamp(int(e.vel * 127.0f + 0.5f), 1, 127));
             if (midiOut) midi.addEvent(juce::MidiMessage::noteOn(1, e.note, v), e.sample);
-            if (synthOn) synth_.noteOn(e.note, e.vel);
+            if (synthOn) audio_.noteOn(e.note, e.vel);
         } else {
             if (midiOut) midi.addEvent(juce::MidiMessage::noteOff(1, e.note), e.sample);
-            if (synthOn) synth_.noteOff(e.note);
+            if (synthOn) audio_.noteOff(e.note);
         }
     }
-    if (synthOn && pos < numSamples) synth_.render(left + pos, right + pos, numSamples - pos);
-    else if (!synthOn) synth_.allNotesOff();
+    if (synthOn && pos < numSamples) audio_.renderRange(buffer, pos, numSamples - pos);
+    else if (!synthOn) audio_.allNotesOff();
 
-    delay_.process(left, right, numSamples);
-    for (int i = 0; i < numSamples; ++i) { left[i] = softClip(left[i]); right[i] = softClip(right[i]); }
+    if constexpr (kHasAudio) audio_.finish(buffer);
 
     currentTick64.store(std::fmod(startTick, double(kTicksPerBar)), std::memory_order_relaxed);
 }

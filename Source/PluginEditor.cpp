@@ -39,7 +39,8 @@ FractalArpEditor::FractalArpEditor(FractalArpProcessor& p) : AudioProcessorEdito
     dir_.addItemList(fractalDirNames(), 1);
     mode_.addItemList(fractalModeNames(), 1);
     for (auto* c : {&chord_, &dir_, &mode_}) addAndMakeVisible(*c);
-    for (auto* b : {&autoReroll_, &hostSync_, &octave_, &midiOut_, &synth_, &shimmer_}) addAndMakeVisible(*b);
+    for (auto* b : {&autoReroll_, &hostSync_, &octave_, &midiOut_}) addAndMakeVisible(*b);
+    if constexpr (fractal::kHasAudio) { addAndMakeVisible(synth_); addAndMakeVisible(shimmer_); }
     addAndMakeVisible(play_); addAndMakeVisible(reroll_);
     play_.setClickingTogglesState(false);
     addLabelled(split_, splitL_, "SPLIT"); addLabelled(decay_, decayL_, "DECAY");
@@ -55,8 +56,10 @@ FractalArpEditor::FractalArpEditor(FractalArpProcessor& p) : AudioProcessorEdito
     hostA_ = std::make_unique<BA>(v, "hostSync", hostSync_);
     octA_ = std::make_unique<BA>(v, "octaveShift", octave_);
     midiA_ = std::make_unique<BA>(v, "midiOutEnable", midiOut_);
-    synthA_ = std::make_unique<BA>(v, "synthEnable", synth_);
-    shimA_ = std::make_unique<BA>(v, "shimmerOn", shimmer_);
+    if constexpr (fractal::kHasAudio) {
+        synthA_ = std::make_unique<BA>(v, "synthEnable", synth_);
+        shimA_ = std::make_unique<BA>(v, "shimmerOn", shimmer_);
+    }
     chordA_ = std::make_unique<CA>(v, "chordPreset", chord_);
     dirA_ = std::make_unique<CA>(v, "arpDir", dir_);
     modeA_ = std::make_unique<CA>(v, "noteMode", mode_);
@@ -133,10 +136,10 @@ void FractalArpEditor::resized() {
     cell(split_, splitL_, false); cell(decay_, decayL_, false);
     cell(chord_, chordL_, true); cell(dir_, dirL_, true); cell(mode_, modeL_, true);
     auto last = grid.reduced(6, 0).withTrimmedTop(16);
-    shimmer_.setBounds(last.removeFromTop(26));
+    if constexpr (fractal::kHasAudio) shimmer_.setBounds(last.removeFromTop(26));
     octave_.setBounds(last.removeFromTop(26));
     midiOut_.setBounds(last.removeFromTop(26));
-    synth_.setBounds(last.removeFromTop(26));
+    if constexpr (fractal::kHasAudio) synth_.setBounds(last.removeFromTop(26));
 
     timeline_.setBounds(r.reduced(6));
 }

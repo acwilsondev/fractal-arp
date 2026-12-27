@@ -4,7 +4,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "FractalEngine.h"
-#include "SimpleSynth.h"
+#include "AudioBackend.h"
 
 class FractalArpProcessor : public juce::AudioProcessor {
 public:
@@ -18,11 +18,11 @@ public:
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const juce::String getName() const override { return "Fractal Arp"; }
+    const juce::String getName() const override { return FRACTAL_MIDI_FX ? "Fractal Arp MIDI" : "Fractal Arp"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
-    bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 2.0; }
+    bool isMidiEffect() const override { return FRACTAL_MIDI_FX != 0; }
+    double getTailLengthSeconds() const override { return FRACTAL_MIDI_FX ? 0.0 : 2.0; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram(int) override {}
@@ -46,6 +46,7 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    static BusesProperties makeBuses();
 
     void applyPendingCommands() noexcept;
     void rebuildArp() noexcept;
@@ -58,8 +59,7 @@ private:
     fractal::FractalTree tree_;
     fractal::LeafSchedule schedule_;
     fractal::NoteScheduler scheduler_;
-    fractal::SimpleSynth synth_;
-    fractal::ShimmerDelay delay_;
+    fractal::AudioBackend audio_;
     fractal::Xorshift64Star seedRng_{0xF4AC7A1u};
     uint64_t barSeed_ = 0xF4AC7A1u;
     int arp_[fractal::kMaxArpNotes] = {};
