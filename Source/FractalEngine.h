@@ -14,6 +14,7 @@ constexpr int kMaxLeavesPerBar = 64;
 constexpr int kTicksPerBar = 64;
 constexpr int kTicksPerBeat = 16;
 constexpr int kMaxArpNotes = 32;
+constexpr int kNoNote = -1;   // leaf has no note (arp pool empty): stays silent
 
 enum class NoteMode : uint8_t { Standard, Restart, Resume };
 enum class ArpDir : uint8_t { Up, Down, UpDown, Random };
@@ -32,7 +33,7 @@ struct LeafEvent {
     int startTick64 = 0;
     int durationTicks64 = 16;
     int depth = 0;
-    int midiNote = 60;
+    int midiNote = -1;   // -1 (kNoNote) = silent leaf
     float velocity = 0.85f;
     float gateRatio = 0.82f;
 };
@@ -179,7 +180,7 @@ private:
     }
 
     static int arpNote(const NoteParams& p, int cursor) noexcept {
-        if (p.arpNotes == nullptr || p.arpLen <= 0) return 60;
+        if (p.arpNotes == nullptr || p.arpLen <= 0) return kNoNote;
         return p.arpNotes[cursor % p.arpLen];
     }
 
@@ -213,8 +214,8 @@ private:
         l.depth = n.depth;
         int note = arpNote(p, cursor);
         ++cursor;
-        if (p.octaveShift && n.depth > 1) note += 12 * std::min(n.depth - 1, 2);
-        l.midiNote = std::clamp(note, 0, 127);
+        if (note != kNoNote && p.octaveShift && n.depth > 1) note += 12 * std::min(n.depth - 1, 2);
+        l.midiNote = note == kNoNote ? kNoNote : std::clamp(note, 0, 127);
         l.velocity = std::clamp(p.baseVelocity * std::pow(0.84f, float(n.depth)), 0.15f, 1.0f);
         l.gateRatio = std::clamp(p.baseGate * std::pow(0.92f, float(n.depth)), 0.25f, 0.95f);
     }
@@ -230,23 +231,6 @@ inline int nodeIndexFor(int startTick64, int depth) noexcept {
 inline int parentIndex(int idx) noexcept { return idx <= 0 ? -1 : (idx - 1) / 2; }
 
 // ---------------------------------------------------------------- arp patterns
-constexpr int kNumChordPresets = 6;  // index 6 ("Custom MIDI In") is supplied by the host
-
-inline const int* chordPreset(int index, int& len) noexcept {
-    static const int dm9[] = {50, 53, 57, 60, 64};
-    static const int dm7[] = {50, 53, 57, 60};
-    static const int dDorian[] = {50, 52, 53, 55, 57, 59, 60, 62};
-    static const int fmaj9[] = {53, 57, 60, 64, 67};
-    static const int am7[] = {57, 60, 64, 67};
-    static const int ePhrygian[] = {52, 53, 55, 57, 59, 60, 62, 64};
-    struct P { const int* n; int len; };
-    static const P presets[kNumChordPresets] = {
-        {dm9, 5}, {dm7, 4}, {dDorian, 8}, {fmaj9, 5}, {am7, 4}, {ePhrygian, 8}};
-    index = std::clamp(index, 0, kNumChordPresets - 1);
-    len = presets[index].len;
-    return presets[index].n;
-}
-
 // chord must be ascending. Returns the number of notes written to out (<= kMaxArpNotes).
 inline int buildArpSequence(const int* chord, int n, ArpDir dir, uint64_t seed, int* out) noexcept {
     n = std::clamp(n, 0, kMaxArpNotes / 2);
@@ -307,6 +291,7 @@ public:
         for (long bar = firstBar; bar <= lastBar; ++bar) {
             for (int i = 0; i < sch.count; ++i) {
                 const LeafEvent& l = sch.leaves[i];
+                if (l.midiNote < 0) continue;   // silent leaf (empty arp pool)
                 const double t = double(bar) * kTicksPerBar + l.startTick64;
                 if (t < startTick || t >= end) continue;
                 for (auto& p : pending_)

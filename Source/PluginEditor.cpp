@@ -35,16 +35,15 @@ FractalArpEditor::FractalArpEditor(FractalArpProcessor& p) : AudioProcessorEdito
     bpm_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, 20);
     addAndMakeVisible(bpm_);
 
-    chord_.addItemList(fractalChordNames(), 1);
     dir_.addItemList(fractalDirNames(), 1);
     mode_.addItemList(fractalModeNames(), 1);
-    for (auto* c : {&chord_, &dir_, &mode_}) addAndMakeVisible(*c);
+    for (auto* c : {&dir_, &mode_}) addAndMakeVisible(*c);
     for (auto* b : {&autoReroll_, &hostSync_, &octave_, &midiOut_}) addAndMakeVisible(*b);
     if constexpr (fractal::kHasAudio) addAndMakeVisible(synth_);
     addAndMakeVisible(play_); addAndMakeVisible(reroll_);
     play_.setClickingTogglesState(false);
     addLabelled(split_, splitL_, "SPLIT"); addLabelled(decay_, decayL_, "DECAY");
-    addLabelled(chord_, chordL_, "ARP CHORD"); addLabelled(dir_, dirL_, "DIRECTION"); addLabelled(mode_, modeL_, "NOTE MODE");
+    addLabelled(dir_, dirL_, "DIRECTION"); addLabelled(mode_, modeL_, "NOTE MODE");
     addLabelled(bpm_, bpmL_, "BPM");
     addAndMakeVisible(timeline_);
 
@@ -59,7 +58,6 @@ FractalArpEditor::FractalArpEditor(FractalArpProcessor& p) : AudioProcessorEdito
     if constexpr (fractal::kHasAudio) {
         synthA_ = std::make_unique<BA>(v, "synthEnable", synth_);
     }
-    chordA_ = std::make_unique<CA>(v, "chordPreset", chord_);
     dirA_ = std::make_unique<CA>(v, "arpDir", dir_);
     modeA_ = std::make_unique<CA>(v, "noteMode", mode_);
 
@@ -126,14 +124,14 @@ void FractalArpEditor::resized() {
     bpm_.setBounds(top);
 
     auto grid = r.removeFromTop(156).reduced(10, 6);
-    const int colW = grid.getWidth() / 6;
+    const int colW = grid.getWidth() / 5;
     auto cell = [&](juce::Component& c, juce::Label& l, bool combo) {
         auto a = grid.removeFromLeft(colW).reduced(6, 0);
         l.setBounds(a.removeFromTop(16));
         if (combo) c.setBounds(a.removeFromTop(26).withTrimmedTop(0)); else c.setBounds(a.removeFromTop(104));
     };
     cell(split_, splitL_, false); cell(decay_, decayL_, false);
-    cell(chord_, chordL_, true); cell(dir_, dirL_, true); cell(mode_, modeL_, true);
+    cell(dir_, dirL_, true); cell(mode_, modeL_, true);
     auto last = grid.reduced(6, 0).withTrimmedTop(16);
     octave_.setBounds(last.removeFromTop(26));
     midiOut_.setBounds(last.removeFromTop(26));

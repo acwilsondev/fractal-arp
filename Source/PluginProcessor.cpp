@@ -9,12 +9,10 @@ using namespace fractal;
 #endif
 
 namespace {
-const juce::StringArray kChordNames{"D Minor 9", "D Minor 7", "D Dorian", "F Major 9", "A Minor 7", "E Phrygian", "Custom MIDI In"};
 const juce::StringArray kDirNames{"Up", "Down", "Up-Down", "Random"};
 const juce::StringArray kModeNames{"Standard", "Restart", "Resume"};
 }  // namespace
 
-const juce::StringArray& fractalChordNames() { return kChordNames; }
 const juce::StringArray& fractalDirNames() { return kDirNames; }
 const juce::StringArray& fractalModeNames() { return kModeNames; }
 
@@ -26,7 +24,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout FractalArpProcessor::createL
     l.add(std::make_unique<AudioParameterBool>(id("hostSync"), "Host Sync", true));
     l.add(std::make_unique<AudioParameterFloat>(id("splitProb"), "Split %", NormalisableRange<float>(0.0f, 100.0f, 0.1f), 45.0f));
     l.add(std::make_unique<AudioParameterFloat>(id("probDecay"), "Decay", NormalisableRange<float>(0.2f, 1.0f, 0.01f), 0.60f));
-    l.add(std::make_unique<AudioParameterChoice>(id("chordPreset"), "Arp Chord", kChordNames, 0));
     l.add(std::make_unique<AudioParameterChoice>(id("arpDir"), "Direction", kDirNames, 0));
     l.add(std::make_unique<AudioParameterChoice>(id("noteMode"), "Note Mode", kModeNames, 0));
     l.add(std::make_unique<AudioParameterBool>(id("autoReroll"), "Auto-Reroll", false));
@@ -106,7 +103,7 @@ void FractalArpProcessor::applyHeldChange(const HeldChange& c) noexcept {
     if (n == customCount_ && std::equal(tmp, tmp + n, customNotes_)) return;
     std::copy(tmp, tmp + n, customNotes_);
     customCount_ = n;
-    if (int(apvts.getRawParameterValue("chordPreset")->load()) >= kNumChordPresets) dirtyArp_ = true;
+    dirtyArp_ = true;
 }
 
 // Rebuild the arp pool and re-resolve every leaf's note. Tree and rhythm are not touched.
@@ -118,12 +115,9 @@ void FractalArpProcessor::refreshArpIfDirty() noexcept {
 }
 
 void FractalArpProcessor::rebuildArp() noexcept {
-    const int chord = int(apvts.getRawParameterValue("chordPreset")->load());
     const int dir = int(apvts.getRawParameterValue("arpDir")->load());
-    const int* notes; int len;
-    if (chord >= kNumChordPresets) { notes = customNotes_; len = customCount_; }
-    else notes = chordPreset(chord, len);
-    arpLen_ = buildArpSequence(notes, len, ArpDir(dir), barSeed_ ^ 0xA5A5u, arp_);
+    // Custom MIDI In is the only chord source: the held / latched keys (empty until a key is played)
+    arpLen_ = buildArpSequence(customNotes_, customCount_, ArpDir(dir), barSeed_ ^ 0xA5A5u, arp_);
 }
 
 void FractalArpProcessor::recompile() noexcept {
@@ -203,14 +197,14 @@ void FractalArpProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
 
     // --- parameters that change the tree / arp ---
     const float split = param("splitProb"), decay = param("probDecay");
-    const int chord = int(param("chordPreset")), dir = int(param("arpDir")), mode = int(param("noteMode"));
+    const int dir = int(param("arpDir")), mode = int(param("noteMode"));
     const bool oct = param("octaveShift") > 0.5f;
     const bool treeParamsChanged = split != lastSplit_ || decay != lastDecay_;
     if (treeParamsChanged || dirtyTree_) {
         tree_.generate(barSeed_, split / 100.0f, decay);
         lastSplit_ = split; lastDecay_ = decay; dirtyTree_ = true;
     }
-    if (chord != lastChord_ || dir != lastDir_) { dirtyArp_ = true; lastChord_ = chord; lastDir_ = dir; }
+    if (dir != lastDir_) { dirtyArp_ = true; lastDir_ = dir; }
     if (dirtyArp_) { rebuildArp(); dirtyTree_ = true; dirtyArp_ = false; }
     if (mode != lastMode_ || oct != lastOctave_) { dirtyTree_ = true; lastMode_ = mode; lastOctave_ = oct; }
     if (dirtyTree_) { recompile(); dirtyTree_ = false; }

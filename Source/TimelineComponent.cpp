@@ -55,7 +55,7 @@ void TimelineComponent::paint(juce::Graphics& g) {
         g.fillRoundedRectangle(r, 2.0f);
         g.setColour(depthColour(l.depth).brighter(0.4f));
         g.drawRoundedRectangle(r, 2.0f, 1.0f);
-        if (l.durationTicks64 >= 4 && r.getWidth() > 22.0f) {
+        if (l.midiNote >= 0 && l.durationTicks64 >= 4 && r.getWidth() > 22.0f) {
             g.setColour(text);
             g.drawText(juce::MidiMessage::getMidiNoteName(l.midiNote, true, true, 3), r, juce::Justification::centred);
         }
@@ -70,7 +70,7 @@ void TimelineComponent::paint(juce::Graphics& g) {
     if (hover_ >= 0 && hover_ < sched_.count) {
         const auto& l = sched_.leaves[hover_];
         static const char* const names[5] = {"1/4", "1/8", "1/16", "1/32", "1/64"};
-        const juce::String s = juce::MidiMessage::getMidiNoteName(l.midiNote, true, true, 3) + "  " + names[l.depth] +
+        const juce::String s = (l.midiNote >= 0 ? juce::MidiMessage::getMidiNoteName(l.midiNote, true, true, 3) : juce::String("no note")) + "  " + names[l.depth] +
                                "  depth " + juce::String(l.depth) + "  vel " + juce::String(l.velocity, 2);
         const auto r = leafBounds(l);
         auto box = juce::Rectangle<float>(0, 0, 190.0f, 20.0f).withCentre({r.getCentreX(), r.getY() - 2.0f});

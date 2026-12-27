@@ -212,11 +212,12 @@ TEST(octave_shift_applies_only_beyond_depth_one) {
     for (int i = 0; i < 64; ++i) CHECK(compileTree(t, p).leaves[i].midiNote <= 127);
 }
 
-TEST(empty_arp_gives_safe_default_note) {
+TEST(empty_arp_makes_every_leaf_silent) {
     FractalTree t; t.generate(1, 0.5f, 0.6f);
     NoteParams p; p.arpNotes = nullptr; p.arpLen = 0;
     LeafSchedule s = compileTree(t, p);
-    for (int i = 0; i < s.count; ++i) CHECK(s.leaves[i].midiNote >= 0 && s.leaves[i].midiNote <= 127);
+    CHECK(s.count >= 4);
+    for (int i = 0; i < s.count; ++i) CHECK(s.leaves[i].midiNote == kNoNote);
 }
 
 // ---- arp sequence ----
@@ -262,17 +263,6 @@ TEST(random_direction_order_is_stable_when_pool_changes) {
     CHECK(differ);
 }
 
-TEST(chord_presets_are_sorted_and_in_range) {
-    for (int i = 0; i < kNumChordPresets; ++i) {
-        int len = 0; const int* notes = chordPreset(i, len);
-        CHECK(len >= 4 && len <= kMaxArpNotes);
-        for (int k = 0; k < len; ++k) CHECK(notes[k] >= 0 && notes[k] <= 127);
-        CHECK(std::is_sorted(notes, notes + len));
-    }
-    int len = 0; const int* dm9 = chordPreset(0, len);
-    CHECK(len == 5 && dm9[0] == 50);
-}
-
 // ---- timing ----
 TEST(samples_per_tick_formula) {
     CHECK_NEAR(samplesPerTick64(48000.0, 120.0), 48000.0 * 60.0 / (120.0 * 16.0), 1e-9);
@@ -283,6 +273,15 @@ static std::vector<Ev> runScheduler(NoteScheduler& s, const LeafSchedule& sch, d
     std::vector<Ev> evs;
     s.process(t0, len, sch, [&](double off, bool on, int note, float) { evs.push_back({t0 + off, on, note}); });
     return evs;
+}
+
+TEST(scheduler_skips_silent_leaves) {
+    FractalTree t; t.generate(1, 0.0f, 1.0f);
+    NoteParams p; p.arpNotes = nullptr; p.arpLen = 0;
+    LeafSchedule sch = compileTree(t, p);
+    NoteScheduler s;
+    auto evs = runScheduler(s, sch, 0.0, 128.0);
+    CHECK(evs.empty());
 }
 
 TEST(scheduler_emits_note_on_at_leaf_start_and_off_at_gate) {

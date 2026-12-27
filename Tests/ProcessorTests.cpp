@@ -15,11 +15,12 @@ static void setParam(FractalArpProcessor& p, const char* id, float plain) {
 
 struct NoteEv { long sample; bool on; int note; int vel; };
 
-static std::vector<NoteEv> run(FractalArpProcessor& p, int channels, int block, int blocks) {
+static std::vector<NoteEv> run(FractalArpProcessor& p, int channels, int block, int blocks, const std::vector<int>& holdAtStart = {}) {
     std::vector<NoteEv> out;
     juce::AudioBuffer<float> buf(channels, block);
     for (int b = 0; b < blocks; ++b) {
         juce::MidiBuffer midi;
+        if (b == 0) for (int n : holdAtStart) midi.addEvent(juce::MidiMessage::noteOn(1, n, juce::uint8(100)), 0);
         buf.clear();
         p.processBlock(buf, midi);
         for (const auto m : midi) {
@@ -44,7 +45,6 @@ static Take runCustom(const std::vector<HeldChange>& changes, int channels, long
     setParam(p, "hostSync", 0.0f);
     setParam(p, "bpm", 120.0f);
     setParam(p, "splitProb", 55.0f);
-    setParam(p, "chordPreset", 6.0f);   // Custom MIDI In
     p.playing.store(true);
     Take t;
     juce::AudioBuffer<float> buf(channels, block);
@@ -125,6 +125,47 @@ static void customMidiTests(int channels) {
     checkScenario("latch then new chord", {{0, 60, true}, {0, 64, true}, {30001, 60, false}, {30001, 64, false},
                                            {100001, 62, true}, {100001, 69, true}}, channels);
 }
+static void silenceAndStateTests(int channels) {
+    {   // before any key has been played the arp is silent (no default chord)
+        FractalArpProcessor p;
+        p.setPlayConfigDetails(0, channels, 48000.0, 512);
+        p.prepareToPlay(48000.0, 512);
+        setParam(p, "hostSync", 0.0f);
+        setParam(p, "bpm", 120.0f);
+        p.playing.store(true);
+        CHECK(run(p, channels, 512, 400).empty());
+    }
+    {   // first key pressed mid-stream: silent before it, playing after
+        Take t = runCustom({{20001, 60, true}}, channels, 96000);
+        auto o = onsOf(t);
+        CHECK(!o.empty());
+        for (auto& e : o) { CHECK(e.sample >= 20001); CHECK(e.note == 60); }
+        // release: latch keeps playing 60
+        Take t2 = runCustom({{0, 60, true}, {10001, 60, false}}, channels, 96000);
+        auto o2 = onsOf(t2);
+        CHECK(o2.size() >= 4);
+        for (auto& e : o2) CHECK(e.note == 60);
+    }
+    {   // state saved by an older build (with chordPreset / shimmerOn) still loads
+        FractalArpProcessor p;
+        const char* xml = "<STATE><PARAM id=\"chordPreset\" value=\"3\"/><PARAM id=\"shimmerOn\" value=\"0\"/>"
+                          "<PARAM id=\"splitProb\" value=\"80\"/><PARAM id=\"bpm\" value=\"133\"/></STATE>";
+        juce::XmlDocument doc(xml);
+        auto parsed = doc.getDocumentElement();
+        CHECK(parsed != nullptr);
+        juce::MemoryBlock mb;
+        if (parsed) juce::AudioProcessor::copyXmlToBinary(*parsed, mb);
+        p.setStateInformation(mb.getData(), int(mb.getSize()));
+        CHECK(std::fabs(p.apvts.getRawParameterValue("splitProb")->load() - 80.0f) < 0.2f);
+        CHECK(std::fabs(p.apvts.getRawParameterValue("bpm")->load() - 133.0f) < 0.2f);
+        CHECK(p.apvts.getParameter("chordPreset") == nullptr);
+        juce::MemoryBlock out; p.getStateInformation(out);   // saving again must not crash
+        CHECK(out.getSize() > 0);
+        std::vector<NoteEv> ev = run(p, channels, 512, 10);   // processing after load is fine
+        CHECK(ev.empty());
+    }
+}
+
 int main() {
     juce::ScopedJuceInitialiser_GUI init;
     FractalArpProcessor p;
@@ -135,6 +176,7 @@ int main() {
     CHECK(p.acceptsMidi() && p.producesMidi());
     CHECK((p.apvts.getParameter("synthEnable") == nullptr) == midiFx);
     CHECK(p.apvts.getParameter("shimmerOn") == nullptr);   // shimmer removed from both builds
+    CHECK(p.apvts.getParameter("chordPreset") == nullptr);   // Custom MIDI In is the only chord source
     CHECK(p.getTailLengthSeconds() == 0.0 && p.getLatencySamples() == 0);   // no tail, no latency
     CHECK(p.apvts.getParameter("splitProb") != nullptr && p.apvts.getParameter("rerollTrigger") != nullptr);
     CHECK(p.apvts.getParameter("sidechainOn") == nullptr);   // no-sidechain rule
@@ -153,13 +195,13 @@ int main() {
     setParam(p, "bpm", 120.0f);
     setParam(p, "splitProb", 0.0f);
     p.playing.store(true);
-    auto ev = run(p, channels, 512, 400);   // 204800 samples ~ 2.1 bars
+    auto ev = run(p, channels, 512, 400, {50, 53, 57});   // held notes D3 F3 A3; 2.1 bars
     std::vector<long> ons;
     for (auto& e : ev) if (e.on) ons.push_back(e.sample);
     CHECK(ons.size() >= 8);
     // quarter note = 24000 samples at 120 bpm / 48 kHz (allow 1 sample rounding)
     for (size_t i = 0; i < ons.size() && i < 8; ++i) CHECK(std::labs(ons[i] - long(i) * 24000) <= 1);
-    CHECK(ev.size() > 1 && ev[0].on && ev[0].note == 50);   // D minor 9, first arp note D3
+    CHECK(ev.size() > 1 && ev[0].on && ev[0].note == 50);   // first arp note is the lowest held note
     bool offsMatch = true;
     int open = 0;
     for (auto& e : ev) { open += e.on ? 1 : -1; if (open < 0 || open > 1) offsMatch = false; }
@@ -178,6 +220,7 @@ int main() {
     CHECK(held == 0);                       // everything released after Stop
 
     customMidiTests(channels);
+    silenceAndStateTests(channels);
 
     // --- zero audio in the MIDI build ---
     if (midiFx) CHECK(!fractal::kHasAudio);

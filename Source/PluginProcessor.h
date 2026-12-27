@@ -75,7 +75,7 @@ private:
     int numChanges_ = 0;
     bool dirtyArp_ = true, dirtyTree_ = true;
     float lastSplit_ = -1, lastDecay_ = -1;
-    int lastChord_ = -1, lastDir_ = -1, lastMode_ = -1;
+    int lastDir_ = -1, lastMode_ = -1;
     bool lastOctave_ = false, lastRerollParam_ = false;
     double sampleRate_ = 44100.0;
     double internalTick_ = 0.0;     // absolute 64th-note position when running on the internal clock
