@@ -89,10 +89,12 @@ jobs:
           path: .juce-src
           key: juce-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
 
-      - name: Install ccache
+      - name: Install ccache (arm64 only: no Intel bottle, brew would build from source)
+        if: matrix.arch == 'arm64'
         run: brew install ccache
 
       - name: Cache ccache
+        if: matrix.arch == 'arm64'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/Library/Caches/ccache
@@ -102,6 +104,9 @@ jobs:
       - name: Configure
         run: |
           args=()
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            args+=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+          fi
           if [ "${{ steps.juce.outputs.cache-hit }}" = "true" ]; then
             args+=(-DFETCHCONTENT_SOURCE_DIR_JUCE="$GITHUB_WORKSPACE/.juce-src")
           fi
@@ -109,8 +114,6 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_OSX_ARCHITECTURES="${{ matrix.arch }}" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             "${args[@]}"
           if [ ! -d .juce-src ]; then cp -R build/_deps/juce-src .juce-src; fi
 
@@ -119,7 +122,7 @@ jobs:
           cmake --build build --config Release --parallel --target \
             FractalArp_VST3 FractalArp_AU FractalArpMidi_VST3 FractalArpMidi_AU \
             FractalEngineTests FractalProcessorTests0 FractalProcessorTests1
-          ccache -s
+          ccache -s || true
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
