@@ -6,6 +6,9 @@
 #include "FractalEngine.h"
 #include "AudioBackend.h"
 
+const juce::StringArray& fractalDirNames();
+const juce::StringArray& fractalModeNames();
+
 class FractalArpProcessor : public juce::AudioProcessor {
 public:
     FractalArpProcessor();
@@ -17,7 +20,11 @@ public:
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
+#ifndef FRACTAL_NO_EDITOR
     bool hasEditor() const override { return true; }
+#else
+    bool hasEditor() const override { return false; }
+#endif
     const juce::String getName() const override { return FRACTAL_MIDI_FX ? "Fractal Arp MIDI" : "Fractal Arp"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }

@@ -169,7 +169,6 @@ static void silenceAndStateTests(int channels) {
 }
 
 int main() {
-    juce::ScopedJuceInitialiser_GUI init;
     FractalArpProcessor p;
     constexpr bool midiFx = FRACTAL_MIDI_FX != 0;
 

@@ -3,7 +3,9 @@
 
 #include "PluginProcessor.h"
 
+#ifndef FRACTAL_NO_EDITOR  // processor-only test builds skip the GUI
 #include "PluginEditor.h"
+#endif
 
 using namespace fractal;
 
@@ -322,6 +324,10 @@ void FractalArpProcessor::setStateInformation(const void* data, int size) {
         if (xml->hasTagName(apvts.state.getType())) apvts.replaceState(juce::ValueTree::fromXml(*xml));
 }
 
+#ifndef FRACTAL_NO_EDITOR
 juce::AudioProcessorEditor* FractalArpProcessor::createEditor() { return new FractalArpEditor(*this); }
+#else
+juce::AudioProcessorEditor* FractalArpProcessor::createEditor() { return nullptr; }
+#endif
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new FractalArpProcessor(); }
