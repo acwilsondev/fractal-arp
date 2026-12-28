@@ -1,5 +1,18 @@
 cmake_minimum_required(VERSION 3.22)
-project(FractalArp VERSION 0.1.0 LANGUAGES C CXX)
+
+# Release builds pass the CalVer tag (CI does); every other build is the 0.1.0 dev version.
+include(cmake/FractalVersion.cmake)
+set(FRACTAL_RELEASE_TAG "" CACHE STRING "Release tag, vYYYY.M.D[.N]; empty for a dev build")
+set(FRACTAL_VERSION 0.1.0)
+set(FRACTAL_AU_VERSION "")
+if(NOT FRACTAL_RELEASE_TAG STREQUAL "")
+  fractal_parse_tag("${FRACTAL_RELEASE_TAG}" FRACTAL_VERSION FRACTAL_AU_VERSION tag_error)
+  if(tag_error)
+    message(FATAL_ERROR "Bad release tag '${FRACTAL_RELEASE_TAG}': ${tag_error}")
+  endif()
+endif()
+project(FractalArp VERSION ${FRACTAL_VERSION} LANGUAGES C CXX)
+message(STATUS "Fractal Arp version ${PROJECT_VERSION}")
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -16,6 +29,7 @@ else()
   target_compile_options(FractalEngineTests PRIVATE -Wall -Wextra)   # MSVC build is the /WX gate
 endif()
 add_test(NAME FractalEngineTests COMMAND FractalEngineTests)
+add_test(NAME FractalVersionTests COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/Tests/VersionTests.cmake)
 
 # ---- plugin ----
 if(FRACTAL_BUILD_PLUGIN)
@@ -86,6 +100,11 @@ if(FRACTAL_BUILD_PLUGIN)
     VST3_CATEGORIES Fx Tools
     COPY_PLUGIN_AFTER_BUILD FALSE)
   fractal_configure_target(FractalArpMidi 1)
+
+  if(APPLE AND FRACTAL_AU_VERSION)
+    fractal_set_au_version(FractalArp_AU ${FRACTAL_AU_VERSION})
+    fractal_set_au_version(FractalArpMidi_AU ${FRACTAL_AU_VERSION})
+  endif()
 
   # ---- processor tests (one per variant) ----
   foreach(variant IN ITEMS 0 1)

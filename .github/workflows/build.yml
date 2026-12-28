@@ -6,6 +6,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Stamp this version as if building the tag, e.g. v2026.12.28.1 (no release is made)'
+        required: false
+        type: string
 
 # Read-only by default; only the release job is granted contents: write.
 permissions:
@@ -17,6 +22,8 @@ concurrency:
 
 env:
   CMAKE_BUILD_PARALLEL_LEVEL: 4
+  # Empty (dev version) unless building a tag, or simulating one from workflow_dispatch.
+  RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
 
 jobs:
   windows:
@@ -40,7 +47,7 @@ jobs:
           if [ "${{ steps.juce.outputs.cache-hit }}" = "true" ]; then
             args+=(-DFETCHCONTENT_SOURCE_DIR_JUCE="$GITHUB_WORKSPACE/.juce-src")
           fi
-          cmake -S . -B build "${args[@]}"
+          cmake -S . -B build -DFRACTAL_RELEASE_TAG="$RELEASE_TAG" "${args[@]}"
           if [ ! -d .juce-src ]; then cp -R build/_deps/juce-src .juce-src; fi
 
       - name: Build (Release, /W4 /WX)
@@ -48,6 +55,10 @@ jobs:
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Check stamped versions
+        shell: pwsh
+        run: ./.github/scripts/check-version.ps1 -Tag "$env:RELEASE_TAG"
 
       - name: Package
         shell: pwsh
@@ -112,6 +123,7 @@ jobs:
           fi
           cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=Release \
+            -DFRACTAL_RELEASE_TAG="$RELEASE_TAG" \
             -DCMAKE_OSX_ARCHITECTURES="${{ matrix.arch }}" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
             "${args[@]}"
@@ -120,12 +132,15 @@ jobs:
       - name: Build (VST3 + AU, both plugins, tests)
         run: |
           cmake --build build --config Release --parallel --target \
-            FractalArp_VST3 FractalArp_AU FractalArpMidi_VST3 FractalArpMidi_AU \
+            FractalArp_VST3 FractalArp_AU FractalArp_Standalone FractalArpMidi_VST3 FractalArpMidi_AU \
             FractalEngineTests FractalProcessorTests0 FractalProcessorTests1
           ccache -s || true
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Check stamped versions
+        run: .github/scripts/check-version.sh "$RELEASE_TAG"
 
       - name: Stage bundles
         run: |
