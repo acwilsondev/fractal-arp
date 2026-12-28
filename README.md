@@ -54,3 +54,14 @@ ctest --test-dir build -C Release --output-on-failure
 Plugins end up in `build/FractalArp_artefacts/` and `build/FractalArpMidi_artefacts/`. GitHub Actions builds both
 plugins for Windows and macOS on every push to `main` and on pull requests, and attaches the zips to a release when
 a `v*` tag is pushed.
+
+## Versions
+
+Releases use CalVer. A tag is `vYYYY.M.D` (no leading zeros), plus `.N` for another release on the same day:
+`v2026.12.28`, then `v2026.12.28.1`, up to `.7`. CI stamps the tag's version on every plugin and format, and a
+malformed tag fails the build. All other builds report `0.1.0`; to stamp a version yourself, configure with
+`-DFRACTAL_RELEASE_TAG=v2026.12.28`.
+
+AU hosts compare a single integer with only three parts, so the AU version packs the revision into the last one as
+`day * 8 + N`: `2026.12.28.1` shows as `2026.12.225` in Logic and `auval`. VST3, Standalone and file properties
+show `2026.12.28.1`.
