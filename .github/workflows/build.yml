@@ -89,7 +89,7 @@ jobs:
           path: .juce-src
           key: juce-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
 
-      - name: Install ccache (arm64 only: no Intel bottle, brew would build from source)
+      - name: Install ccache (arm64 only, Intel brew would build it from source)
         if: matrix.arch == 'arm64'
         run: brew install ccache
 
