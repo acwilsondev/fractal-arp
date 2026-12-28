@@ -5,8 +5,6 @@
 #include "PluginProcessor.h"
 #include "TimelineComponent.h"
 
-const juce::StringArray& fractalDirNames();
-const juce::StringArray& fractalModeNames();
 
 class FractalArpEditor : public juce::AudioProcessorEditor, private juce::Timer {
 public:

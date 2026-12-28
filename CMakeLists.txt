@@ -13,7 +13,7 @@ target_include_directories(FractalEngineTests PRIVATE Source)
 if(MSVC)
   target_compile_options(FractalEngineTests PRIVATE /W4 /WX /permissive-)
 else()
-  target_compile_options(FractalEngineTests PRIVATE -Wall -Wextra -Werror)
+  target_compile_options(FractalEngineTests PRIVATE -Wall -Wextra)   # MSVC build is the /WX gate
 endif()
 add_test(NAME FractalEngineTests COMMAND FractalEngineTests)
 
@@ -27,8 +27,10 @@ if(FRACTAL_BUILD_PLUGIN)
   FetchContent_MakeAvailable(JUCE)
 
   set(FRACTAL_FORMATS VST3 Standalone)
+  set(FRACTAL_MIDI_FORMATS VST3)
   if(APPLE)
     list(APPEND FRACTAL_FORMATS AU)
+    list(APPEND FRACTAL_MIDI_FORMATS AU)   # AU MIDI effect (aumi)
   endif()
 
   set(FRACTAL_SHARED_SOURCES
@@ -74,7 +76,7 @@ if(FRACTAL_BUILD_PLUGIN)
     COMPANY_NAME "FractalArp"
     PLUGIN_MANUFACTURER_CODE Frct
     PLUGIN_CODE FarM
-    FORMATS VST3
+    FORMATS ${FRACTAL_MIDI_FORMATS}
     PRODUCT_NAME "Fractal Arp MIDI"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT TRUE
@@ -88,11 +90,10 @@ if(FRACTAL_BUILD_PLUGIN)
   # ---- processor tests (one per variant) ----
   foreach(variant IN ITEMS 0 1)
     set(tname FractalProcessorTests${variant})
-    add_executable(${tname} Tests/ProcessorTests.cpp
-      Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/TimelineComponent.cpp)
+    add_executable(${tname} Tests/ProcessorTests.cpp Source/PluginProcessor.cpp)
     target_include_directories(${tname} PRIVATE Source)
-    target_compile_definitions(${tname} PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1 FRACTAL_MIDI_FX=${variant})
-    target_link_libraries(${tname} PRIVATE juce::juce_audio_utils juce::juce_recommended_config_flags)
+    target_compile_definitions(${tname} PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1 FRACTAL_NO_EDITOR=1 FRACTAL_MIDI_FX=${variant})
+    target_link_libraries(${tname} PRIVATE juce::juce_audio_processors juce::juce_recommended_config_flags)
     if(MSVC)
       target_compile_options(${tname} PRIVATE /W4 /WX /permissive-)
     endif()

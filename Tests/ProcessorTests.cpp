@@ -1,6 +1,8 @@
 // End-to-end tests of the shared processor, compiled once per build variant
 // (FRACTAL_MIDI_FX=0 instrument, =1 MIDI effect). Requires JUCE.
 #include <cstdio>
+#include <cstdlib>
+#include <cmath>
 #include <vector>
 
 #include "PluginProcessor.h"
@@ -167,7 +169,6 @@ static void silenceAndStateTests(int channels) {
 }
 
 int main() {
-    juce::ScopedJuceInitialiser_GUI init;
     FractalArpProcessor p;
     constexpr bool midiFx = FRACTAL_MIDI_FX != 0;
 
